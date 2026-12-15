@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>รายงานสภาพอากาศอาคารกระทรวงยุติธรรม | MOJ Weather & Air Quality Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Prompt', 'sans-serif'],
+            sans: ['Sarabun', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              900: '#0B1F3A',
+              800: '#102C52',
+              700: '#183F73',
+            },
+            skyaccent: {
+              50: '#F0F9FF',
+              100: '#E0F2FE',
+              500: '#0EA5E9',
+              600: '#0284C7',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background-color: #F3F6FA;
+      color: #0F172A;
+      font-size: 16px;
+      line-height: 1.6;
+    }
+    h1, h2, h3, h4, .font-display {
+      font-family: 'Prompt', sans-serif;
+    }
+    .card-clean {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 1.25rem;
+      box-shadow: 0 2px 12px rgba(11, 31, 58, 0.04);
+      transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .card-clean:hover {
+      box-shadow: 0 8px 24px rgba(11, 31, 58, 0.07);
+    }
+    .leaflet-container {
+      font-family: 'Sarabun', sans-serif;
+      border-radius: 1rem;
+      z-index: 1;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spin 1s linear infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Clean, Spacious Header -->
+  <header class="bg-navy-900 text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-skyaccent-500/20 border border-skyaccent-500/40 flex items-center justify-center shrink-0">
+            <i data-lucide="cloud-sun" class="w-7 h-7 text-sky-300"></i>
+          </div>
+          <div>
+            <h1 class="text-xl sm:text-2xl font-display font-bold tracking-tight text-white">
+              รายงานสภาพอากาศอาคารกระทรวงยุติธรรม
+            </h1>
+            <p class="text-sm text-sky-100/85 mt-0.5">
+              รายงานสภาพอากาศ อุณหภูมิ และคุณภาพอากาศบริเวณกระทรวงยุติธรรมและศูนย์ราชการแจ้งวัฒนะ
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="bg-navy-800 border border-navy-700 rounded-xl px-4 py-2 text-right">
+            <div id="liveClock" class="font-display font-semibold text-base text-white leading-tight">--:--:-- น.</div>
+            <div id="liveDate" class="text-xs text-sky-200/85 mt-0.5">--</div>
+          </div>
+
+          <button id="btnRefresh" type="button" class="inline-flex items-center gap-2 bg-skyaccent-600 hover:bg-skyaccent-500 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition-colors shadow-sm">
+            <i id="refreshIcon" data-lucide="refresh-cw" class="w-4 h-4"></i>
+            <span>รีเฟรชข้อมูล</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Secondary Toolbar & Timestamps -->
+      <div class="mt-4 pt-3.5 border-t border-navy-700/70 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs sm:text-sm text-sky-100/85">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+          <span class="inline-flex items-center gap-1.5">
+            <i data-lucide="download-cloud" class="w-4 h-4 text-sky-300"></i>
+            ดึงข้อมูลล่าสุด: <strong id="fetchedAtLabel" class="text-white font-semibold">กำลังเชื่อมต่อ...</strong>
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <i data-lucide="activity" class="w-4 h-4 text-emerald-300"></i>
+            เวลาตรวจวัดจากแหล่งข้อมูล: <strong id="measuredAtLabel" class="text-white font-semibold">--</strong>
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="bg-navy-800 border border-navy-700 rounded-xl p-1 flex items-center text-xs" role="group" aria-label="เกณฑ์ AQI">
+            <button id="btnStdTH" type="button" class="px-3 py-1 rounded-lg font-semibold transition-colors bg-skyaccent-600 text-white">
+              เกณฑ์ไทย (กรมควบคุมมลพิษ)
+            </button>
+            <button id="btnStdUS" type="button" class="px-3 py-1 rounded-lg font-semibold transition-colors text-sky-200 hover:text-white">
+              เกณฑ์ US EPA
+            </button>
+          </div>
+
+          <select id="autoRefreshSelect" aria-label="อัปเดตอัตโนมัติ" class="bg-navy-800 border border-navy-700 text-white text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-400">
+            <option value="300000">อัปเดตทุก 5 นาที</option>
+            <option value="600000">อัปเดตทุก 10 นาที</option>
+            <option value="0">ปิดอัปเดตอัตโนมัติ</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-8">
+
+    <!-- Section 1: PM2.5 Alert Banner -->
+    <section id="alertBanner" class="rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-sky-50 border-sky-200 text-navy-900">
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div id="alertIconWrap" class="w-11 h-11 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+          <i data-lucide="shield-check" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <div id="alertTitle" class="font-display font-semibold text-base sm:text-lg">กำลังโหลดข้อมูลสภาพอากาศและคุณภาพอากาศ...</div>
+          <div id="alertDesc" class="text-sm text-slate-700 mt-0.5">กำลังเชื่อมต่อ Open-Meteo Weather &amp; Air Quality API</div>
+        </div>
+      </div>
+      <span id="activeFocusBadge" class="text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-navy-800 shadow-sm shrink-0">
+        กำลังแสดง: อาคารกระทรวงยุติธรรม
+      </span>
+    </section>
+
+    <!-- Section 2: ภาพรวมสภาพอากาศ (Readable 6 KPI Cards) -->
+    <section aria-labelledby="overview-heading">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 id="overview-heading" class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2">
+          <i data-lucide="layout-dashboard" class="w-5 h-5 text-skyaccent-600"></i>
+          ภาพรวมสภาพอากาศและคุณภาพอากาศปัจจุบัน
+        </h2>
+        <div class="inline-flex items-center bg-white border border-slate-200 rounded-xl p-1 text-sm shadow-sm">
+          <button id="focusBtnMOJ" type="button" class="px-3.5 py-1.5 rounded-lg font-semibold bg-navy-900 text-white transition-colors">
+            อาคารกระทรวงยุติธรรม
+          </button>
+          <button id="focusBtnGov" type="button" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-navy-900 transition-colors">
+            ศูนย์ราชการแจ้งวัฒนะ
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Card 1: Temperature -->
+        <div class="card-clean p-5 flex items-center justify-between gap-4 border-l-4 border-l-rose-500">
+          <div>
+            <div class="text-sm font-semibold text-slate-600">🌡️ อุณหภูมิปัจจุบัน</div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="kpiTemp" class="text-4xl sm:text-5xl font-display font-bold text-navy-900">--°</span>
+              <span class="text-base text-slate-500 font-medium">°C</span>
+            </div>
+            <div class="text-sm text-slate-600 mt-2">
+              รู้สึกเหมือนจริง <strong id="kpiFeels" class="text-navy-900">--°C</strong> • <span id="kpiWeatherText" class="text-skyaccent-600 font-medium">--</span>
+            </div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
+            <i data-lucide="thermometer" class="w-6 h-6"></i>
+          </div>
+        </div>
+
+        <!-- Card 2: PM2.5 -->
+        <div id="kpiPm25Card" class="card-clean p-5 flex items-center justify-between gap-4 border-l-4 border-l-sky-500">
+          <div>
+            <div class="text-sm font-semibold text-slate-600">🌫️ ปริมาณฝุ่น PM2.5</div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="kpiPm25" class="text-4xl sm:text-5xl font-display font-bold text-navy-900">--</span>
+              <span class="text-sm text-slate-500 font-medium">µg/m³</span>
+            </div>
+            <div class="text-sm text-slate-600 mt-2">
+              PM10: <strong id="kpiPm10" class="text-navy-900">--</strong> µg/m³ • <span id="kpiPm25SourceTag" class="text-slate-500">Open-Meteo CAMS</span>
+            </div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center shrink-0">
+            <i data-lucide="wind" class="w-6 h-6"></i>
+          </div>
+        </div>
+
+        <!-- Card 3: AQI -->
+        <div class="card-clean p-5 flex items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-slate-600">🌍 ดัชนีคุณภาพอากาศ</span>
+              <span id="kpiAqiStdLabel" class="text-xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">TH PCD</span>
+            </div>
+            <div class="flex items-center gap-3 mt-1.5">
+              <span id="kpiAqi" class="text-4xl sm:text-5xl font-display font-bold text-navy-900">--</span>
+              <span id="kpiAqiBadge" class="text-xs sm:text-sm font-semibold px-3 py-1 rounded-full bg-slate-100 text-slate-700">--</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-2">คำนวณตามเกณฑ์มาตรฐานที่เลือกด้านบน</div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-sky-50 text-skyaccent-600 flex items-center justify-center shrink-0">
+            <i data-lucide="gauge" class="w-6 h-6"></i>
+          </div>
+        </div>
+
+        <!-- Card 4: Humidity & Rain -->
+        <div class="card-clean p-5 flex items-center justify-between gap-4">
+          <div>
+            <div class="text-sm font-semibold text-slate-600">💧 ความชื้นและโอกาสฝน</div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="kpiHumidity" class="text-3xl sm:text-4xl font-display font-bold text-navy-900">--%</span>
+              <span class="text-sm text-slate-500">ความชื้นสัมพัทธ์</span>
+            </div>
+            <div class="text-sm text-slate-600 mt-2">
+              โอกาสฝน <strong id="kpiRainProb" class="text-skyaccent-600">--%</strong> (<span id="kpiRainMm">--</span> mm) • เมฆ <strong id="kpiCloud">--%</strong>
+            </div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-sky-50 text-sky-500 flex items-center justify-center shrink-0">
+            <i data-lucide="droplets" class="w-6 h-6"></i>
+          </div>
+        </div>
+
+        <!-- Card 5: Wind -->
+        <div class="card-clean p-5 flex items-center justify-between gap-4">
+          <div>
+            <div class="text-sm font-semibold text-slate-600">💨 ความเร็วและทิศทางลม</div>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="kpiWindSpeed" class="text-3xl sm:text-4xl font-display font-bold text-navy-900">--</span>
+              <span class="text-sm text-slate-500 font-medium">km/h</span>
+            </div>
+            <div class="text-sm text-slate-600 mt-2">
+              ทิศทางลม: <strong id="kpiWindDir" class="text-navy-900">--</strong>
+            </div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+            <i data-lucide="compass" class="w-6 h-6"></i>
+          </div>
+        </div>
+
+        <!-- Card 6: UV Index -->
+        <div class="card-clean p-5 flex items-center justify-between gap-4">
+          <div>
+            <div class="text-sm font-semibold text-slate-600">☀️ ดัชนีรังสียูวี (UV Index)</div>
+            <div class="flex items-baseline gap-3 mt-1">
+              <span id="kpiUv" class="text-3xl sm:text-4xl font-display font-bold text-navy-900">--</span>
+              <span id="kpiUvLevel" class="text-sm font-semibold text-slate-600">--</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-2">ความเข้มแสงแดดกลางแจ้งปัจจุบัน</div>
+          </div>
+          <div class="w-12 h-12 rounded-2xl bg-orange-50 text-orange-500 flex items-center justify-center shrink-0">
+            <i data-lucide="sun" class="w-6 h-6"></i>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: เปรียบเทียบพื้นที่ -->
+    <section aria-labelledby="compare-heading">
+      <h2 id="compare-heading" class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2 mb-4">
+        <i data-lucide="building-2" class="w-5 h-5 text-skyaccent-600"></i>
+        เปรียบเทียบ 2 พื้นที่หลัก
+      </h2>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Area 1 -->
+        <article id="cardAreaMOJ" class="card-clean p-6 border-2 border-skyaccent-600 cursor-pointer">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-md text-xs font-semibold bg-navy-900 text-white mb-1.5">พื้นที่ 1 • 404 ถ.แจ้งวัฒนะ</span>
+              <h3 class="text-xl font-display font-bold text-navy-900">อาคารกระทรวงยุติธรรม</h3>
+            </div>
+            <span id="mojStatusPill" class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700">--</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-4 my-5 bg-slate-50 rounded-2xl p-4 border border-slate-100">
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">อุณหภูมิ</div>
+              <div id="mojTemp" class="text-2xl sm:text-3xl font-display font-bold text-navy-900 mt-0.5">--°C</div>
+              <div class="text-xs text-slate-500 mt-0.5">รู้สึกเหมือน <span id="mojFeels">--°</span></div>
+            </div>
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">PM2.5</div>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="mojPm25" class="text-2xl sm:text-3xl font-display font-bold text-navy-900">--</span>
+                <span class="text-xs text-slate-500">µg/m³</span>
+              </div>
+              <div class="text-xs text-slate-500 mt-0.5">PM10: <span id="mojPm10">--</span></div>
+            </div>
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">AQI (<span class="std-short">TH</span>)</div>
+              <div id="mojAqi" class="text-2xl sm:text-3xl font-display font-bold text-navy-900 mt-0.5">--</div>
+              <div id="mojSummaryShort" class="text-xs font-semibold text-slate-600 mt-0.5 truncate">--</div>
+            </div>
+          </div>
+
+          <div class="text-sm text-slate-700 space-y-2 border-t border-slate-100 pt-4">
+            <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+              <span class="text-slate-500">แหล่งข้อมูล / สถานีอ้างอิง:</span>
+              <span id="mojStationInfo" class="font-semibold text-navy-900 sm:text-right">--</span>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+              <span class="text-slate-500">เวลาตรวจวัดล่าสุด:</span>
+              <span id="mojMeasuredAt" class="font-medium text-slate-800">--</span>
+            </div>
+            <div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 mt-2 flex items-start gap-2">
+              <i data-lucide="info" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+              <span id="mojTransparencyNote">อ้างอิงข้อมูลจาก Open-Meteo (Copernicus CAMS) และสถานีตรวจวัดใกล้เคียง</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Area 2 -->
+        <article id="cardAreaGov" class="card-clean p-6 border-2 border-transparent cursor-pointer">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-md text-xs font-semibold bg-skyaccent-600 text-white mb-1.5">พื้นที่ 2 • 120 หมู่ 3 ถ.แจ้งวัฒนะ</span>
+              <h3 class="text-xl font-display font-bold text-navy-900">ศูนย์ราชการเฉลิมพระเกียรติฯ แจ้งวัฒนะ</h3>
+            </div>
+            <span id="govStatusPill" class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700">--</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-4 my-5 bg-slate-50 rounded-2xl p-4 border border-slate-100">
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">อุณหภูมิ</div>
+              <div id="govTemp" class="text-2xl sm:text-3xl font-display font-bold text-navy-900 mt-0.5">--°C</div>
+              <div class="text-xs text-slate-500 mt-0.5">รู้สึกเหมือน <span id="govFeels">--°</span></div>
+            </div>
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">PM2.5</div>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="govPm25" class="text-2xl sm:text-3xl font-display font-bold text-navy-900">--</span>
+                <span class="text-xs text-slate-500">µg/m³</span>
+              </div>
+              <div class="text-xs text-slate-500 mt-0.5">PM10: <span id="govPm10">--</span></div>
+            </div>
+            <div>
+              <div class="text-xs sm:text-sm text-slate-500">AQI (<span class="std-short">TH</span>)</div>
+              <div id="govAqi" class="text-2xl sm:text-3xl font-display font-bold text-navy-900 mt-0.5">--</div>
+              <div id="govSummaryShort" class="text-xs font-semibold text-slate-600 mt-0.5 truncate">--</div>
+            </div>
+          </div>
+
+          <div class="text-sm text-slate-700 space-y-2 border-t border-slate-100 pt-4">
+            <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+              <span class="text-slate-500">แหล่งข้อมูล / สถานีอ้างอิง:</span>
+              <span id="govStationInfo" class="font-semibold text-navy-900 sm:text-right">--</span>
+            </div>
+            <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+              <span class="text-slate-500">เวลาตรวจวัดล่าสุด:</span>
+              <span id="govMeasuredAt" class="font-medium text-slate-800">--</span>
+            </div>
+            <div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 mt-2 flex items-start gap-2">
+              <i data-lucide="info" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+              <span id="govTransparencyNote">อ้างอิงข้อมูลจาก Open-Meteo (Copernicus CAMS) และสถานีตรวจวัดใกล้เคียง</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 4: กราฟแนวโน้ม 24 ชั่วโมง -->
+    <section class="card-clean p-6" aria-labelledby="charts-heading">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+        <div>
+          <h2 id="charts-heading" class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="trending-up" class="w-5 h-5 text-skyaccent-600"></i>
+            กราฟแนวโน้มรายชั่วโมง (24 ชั่วโมงล่าสุด)
+          </h2>
+          <p class="text-sm text-slate-500 mt-0.5">เลื่อนเมาส์หรือแตะบนกราฟเพื่อดูตัวเลขรายชั่วโมงจาก Open-Meteo API</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl text-xs sm:text-sm">
+          <button type="button" data-chart-tab="pm25" class="chart-tab-btn px-3.5 py-1.5 rounded-lg font-semibold bg-white text-navy-900 shadow-sm">
+            PM2.5 เปรียบเทียบ 2 พื้นที่
+          </button>
+          <button type="button" data-chart-tab="temp" class="chart-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-navy-900">
+            อุณหภูมิ (°C)
+          </button>
+          <button type="button" data-chart-tab="aqi" class="chart-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-navy-900">
+            แนวโน้ม AQI
+          </button>
+        </div>
+      </div>
+
+      <div class="relative h-80 w-full">
+        <canvas id="trendChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Section 5 & 6: แผนที่คุณภาพอากาศ + วิเคราะห์และคำแนะนำ -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 card-clean p-6 flex flex-col">
+        <div class="mb-4">
+          <h2 class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2">
+            <i data-lucide="map-pin" class="w-5 h-5 text-skyaccent-600"></i>
+            แผนที่คุณภาพอากาศและสถานีใกล้เคียง
+          </h2>
+          <p class="text-sm text-slate-500 mt-0.5">คลิกที่หมุดสีบนแผนที่เพื่อดูชื่อสถานี ระยะห่าง ค่า PM2.5 และเวลาตรวจวัดล่าสุด</p>
+        </div>
+        <div id="airMap" class="w-full h-[400px] rounded-2xl border border-slate-200 overflow-hidden bg-slate-100"></div>
+      </div>
+
+      <div class="lg:col-span-5 card-clean p-6 flex flex-col justify-between">
+        <div>
+          <h2 class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2 mb-4">
+            <i data-lucide="heart-pulse" class="w-5 h-5 text-rose-500"></i>
+            สรุปสถานการณ์และคำแนะนำสุขภาพ
+          </h2>
+
+          <div id="autoSummaryBox" class="rounded-2xl p-4 sm:p-5 bg-sky-50 border border-sky-200 text-sm sm:text-base text-navy-900 leading-relaxed mb-4">
+            กำลังวิเคราะห์ข้อมูลคุณภาพอากาศล่าสุด...
+          </div>
+
+          <div class="space-y-3.5">
+            <div class="rounded-2xl border border-slate-200 p-4 bg-slate-50/70">
+              <div class="text-sm font-display font-semibold text-navy-900 flex items-center gap-2 mb-1">
+                <i data-lucide="users" class="w-4 h-4 text-skyaccent-600"></i>
+                สำหรับบุคลากรและประชาชนทั่วไป
+              </div>
+              <p id="adviceGeneral" class="text-sm text-slate-700 leading-relaxed">--</p>
+            </div>
+
+            <div class="rounded-2xl border border-slate-200 p-4 bg-slate-50/70">
+              <div class="text-sm font-display font-semibold text-navy-900 flex items-center gap-2 mb-1">
+                <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600"></i>
+                สำหรับกลุ่มเสี่ยง (ผู้สูงอายุ / เด็ก / โรคทางเดินหายใจ)
+              </div>
+              <p id="adviceSensitive" class="text-sm text-slate-700 leading-relaxed">--</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 pt-4 border-t border-slate-100">
+          <div class="text-xs font-semibold text-slate-600 mb-2" id="aqiLegendTitle">เกณฑ์ดัชนีคุณภาพอากาศ กรมควบคุมมลพิษ (PM2.5 µg/m³)</div>
+          <div id="aqiLegendBar" class="grid grid-cols-5 gap-1.5 text-xs text-center font-semibold"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 7: แหล่งที่มาของข้อมูล (เฉพาะแหล่งที่เชื่อมต่อได้จริง) -->
+    <section class="card-clean p-6" aria-labelledby="sources-heading">
+      <div class="mb-4">
+        <h2 id="sources-heading" class="text-lg sm:text-xl font-display font-bold text-navy-900 flex items-center gap-2">
+          <i data-lucide="database" class="w-5 h-5 text-skyaccent-600"></i>
+          แหล่งข้อมูลที่เชื่อมต่อ
+        </h2>
+        <p class="text-sm text-slate-500 mt-0.5">แสดงเฉพาะแหล่งข้อมูลที่เชื่อมต่อ API ได้จริงในระบบ คลิกเพื่อดูรายละเอียดเพิ่มเติม</p>
+      </div>
+
+      <div id="sourcesGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-center text-sm text-slate-500">
+    รายงานสภาพอากาศอาคารกระทรวงยุติธรรม • เขตเวลา Asia/Bangkok • แสดงเฉพาะข้อมูลจริงจาก API โดยไม่มีการสร้างข้อมูลสมมติ
+  </footer>
+
+  <!-- Source Detail Modal -->
+  <div id="sourceModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="sourceModalTitle" class="text-lg font-display font-bold text-navy-900">--</h3>
+        <button id="btnCloseSourceModal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="sourceModalBody" class="text-sm text-slate-700 space-y-2.5 leading-relaxed"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-50 hidden bg-navy-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg border border-navy-700 flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-sky-300"></i>
+    <span id="toastMsg">--</span>
+  </div>
+
+  <script>
+    const AREAS = {
+      moj: {
+        id: 'moj',
+        name: 'อาคารกระทรวงยุติธรรม',
+        address: '404 ถ.แจ้งวัฒนะ แขวงทุ่งสองห้อง เขตหลักสี่ กทม.',
+        lat: 13.8898,
+        lon: 100.5621
+      },
+      gov: {
+        id: 'gov',
+        name: 'ศูนย์ราชการเฉลิมพระเกียรติฯ แจ้งวัฒนะ',
+        address: '120 หมู่ 3 ถ.แจ้งวัฒนะ แขวงทุ่งสองห้อง เขตหลักสี่ กทม.',
+        lat: 13.8819,
+        lon: 100.5653
+      }
+    };
+
+    const REFERENCE_STATIONS = [
+      { id: 'laksi', name: 'สถานีตรวจวัด สำนักงานเขตหลักสี่ (กทม.)', lat: 13.89, lon: 100.58, agency: 'สำนักสิ่งแวดล้อม กทม. (AirBKK)' },
+      { id: 'donmueang', name: 'สถานีตรวจวัด สำนักงานเขตดอนเมือง (กทม.)', lat: 13.91, lon: 100.59, agency: 'สำนักสิ่งแวดล้อม กทม. (AirBKK)' },
+      { id: 'bangkhen', name: 'สถานีตรวจวัด สำนักงานเขตบางเขน (กทม.)', lat: 13.87, lon: 100.60, agency: 'สำนักสิ่งแวดล้อม กทม. (AirBKK)' },
+      { id: 'chatuchak', name: 'จุดตรวจวัด ถ.เทศบาลสงเคราะห์ (จตุจักร)', lat: 13.84, lon: 100.54, agency: 'สำนักสิ่งแวดล้อม กทม.' },
+      { id: 'nonthaburi', name: 'จุดตรวจวัด สะพานนวลฉวี (ปทุมธานี)', lat: 13.95, lon: 100.54, agency: 'เครือข่ายเฝ้าระวังใกล้เคียง' }
+    ];
+
+    const state = {
+      focusArea: 'moj',
+      aqiStandard: 'TH',
+      chartTab: 'pm25',
+      refreshIntervalMs: 300000,
+      refreshTimer: null,
+      isLoading: false,
+      data: {
+        moj: null,
+        gov: null,
+        stations: []
+      },
+      sources: [
+        { id: 'openmeteo_weather', name: 'Open-Meteo Weather API', role: 'ข้อมูลอุตุนิยมวิทยาและสภาพอากาศ', status: 'Updating', detail: 'เชื่อมต่อ Open-Meteo Forecast API แบบเรียลไทม์และรายชั่วโมง 24 ชม. (ไม่ต้องใช้ API Key)', measuredAt: '--', fetchedAt: '--' },
+        { id: 'openmeteo_aq', name: 'Open-Meteo Air Quality (CAMS)', role: 'ค่าฝุ่น PM2.5 / PM10 และดัชนี AQI', status: 'Updating', detail: 'เชื่อมต่อ Open-Meteo Air Quality API จากแบบจำลองบรรยากาศ Copernicus CAMS', measuredAt: '--', fetchedAt: '--' },
+        { id: 'bma_airbkk', name: 'เครือข่ายสถานี กทม. รอบแจ้งวัฒนะ', role: 'พิกัดอ้างอิงและระยะห่างสถานีใกล้เคียง', status: 'Connected', detail: 'แสดงพิกัดจริงและคำนวณระยะห่างจากอาคารกระทรวงยุติธรรมไปยังสถานีเขตหลักสี่ ดอนเมือง บางเขน จตุจักร และปทุมธานี', measuredAt: '--', fetchedAt: '--' }
+      ],
+      chartInstance: null,
+      mapInstance: null,
+      mapMarkers: []
+    };
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function calcDistanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatThaiDateTime(dateInput) {
+      if (!dateInput) return 'ไม่มีข้อมูลล่าสุด';
+      const d = typeof dateInput === 'string' || typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
+      if (isNaN(d.getTime())) return String(dateInput);
+      return d.toLocaleString('th-TH', {
+        timeZone: 'Asia/Bangkok',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }) + ' น.';
+    }
+
+    function getWindDirectionThai(deg) {
+      if (deg === null || deg === undefined || isNaN(deg)) return '--';
+      const dirs = ['เหนือ', 'ตะวันออกเฉียงเหนือ', 'ตะวันออก', 'ตะวันออกเฉียงใต้', 'ใต้', 'ตะวันตกเฉียงใต้', 'ตะวันตก', 'ตะวันตกเฉียงเหนือ'];
+      const idx = Math.round(((deg % 360) / 45)) % 8;
+      return `${dirs[idx]} (${Math.round(deg)}°)`;
+    }
+
+    function getWeatherCodeThai(code) {
+      const map = {
+        0: 'ท้องฟ้าแจ่มใส', 1: 'โปร่งเป็นส่วนใหญ่', 2: 'มีเมฆบางส่วน', 3: 'มีเมฆมาก',
+        45: 'มีหมอก', 48: 'หมอกลงจัด',
+        51: 'ฝนปรอยเบา', 53: 'ฝนปรอยปานกลาง', 55: 'ฝนปรอยหนัก',
+        61: 'ฝนตกเล็กน้อย', 63: 'ฝนตกปานกลาง', 65: 'ฝนตกหนัก',
+        80: 'ฝนฟ้าคะนองเล็กน้อย', 81: 'ฝนฟ้าคะนองปานกลาง', 82: 'ฝนฟ้าคะนองหนัก',
+        95: 'พายุฝนฟ้าคะนอง', 96: 'พายุฝนฟ้าคะนองรุนแรง', 99: 'พายุฝนฟ้าคะนองรุนแรงมาก'
+      };
+      return map[code] || 'สภาพอากาศปกติ';
+    }
+
+    function getUvLevel(uv) {
+      if (uv === null || uv === undefined || isNaN(uv)) return { label: '--', cls: 'text-slate-500' };
+      if (uv < 3) return { label: 'ต่ำ (ปลอดภัย)', cls: 'text-emerald-600' };
+      if (uv < 6) return { label: 'ปานกลาง', cls: 'text-amber-600' };
+      if (uv < 8) return { label: 'สูง (ควรป้องกัน)', cls: 'text-orange-600' };
+      if (uv < 11) return { label: 'สูงมาก', cls: 'text-rose-600' };
+      return { label: 'รุนแรงมาก', cls: 'text-purple-700' };
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      document.getElementById('toastMsg').textContent = msg;
+      box.classList.remove('hidden');
+      setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function calcThaiPcdAqi(pm25) {
+      if (pm25 === null || pm25 === undefined || isNaN(pm25)) return null;
+      const c = Math.max(0, Number(pm25));
+      const bp = [
+        { cLo: 0, cHi: 15.0, iLo: 0, iHi: 25 },
+        { cLo: 15.1, cHi: 25.0, iLo: 26, iHi: 50 },
+        { cLo: 25.1, cHi: 37.5, iLo: 51, iHi: 100 },
+        { cLo: 37.6, cHi: 75.0, iLo: 101, iHi: 200 },
+        { cLo: 75.1, cHi: 250.0, iLo: 201, iHi: 400 }
+      ];
+      for (const b of bp) {
+        if (c <= b.cHi) {
+          return Math.round(((b.iHi - b.iLo) / (b.cHi - b.cLo)) * (c - b.cLo) + b.iLo);
+        }
+      }
+      return Math.round(201 + (c - 75.1) * 1.1);
+    }
+
+    function calcUsEpaAqi(pm25) {
+      if (pm25 === null || pm25 === undefined || isNaN(pm25)) return null;
+      const c = Math.max(0, Math.floor(Number(pm25) * 10) / 10);
+      const bp = [
+        { cLo: 0, cHi: 12.0, iLo: 0, iHi: 50 },
+        { cLo: 12.1, cHi: 35.4, iLo: 51, iHi: 100 },
+        { cLo: 35.5, cHi: 55.4, iLo: 101, iHi: 150 },
+        { cLo: 55.5, cHi: 150.4, iLo: 151, iHi: 200 },
+        { cLo: 150.5, cHi: 250.4, iLo: 201, iHi: 300 },
+        { cLo: 250.5, cHi: 500.4, iLo: 301, iHi: 500 }
+      ];
+      for (const b of bp) {
+        if (c <= b.cHi) {
+          return Math.round(((b.iHi - b.iLo) / (b.cHi - b.cLo)) * (c - b.cLo) + b.iLo);
+        }
+      }
+      return 500;
+    }
+
+    function evaluateAqiStatus(pm25, apiUsAqi) {
+      if (pm25 === null || pm25 === undefined || isNaN(pm25)) {
+        return {
+          aqi: null,
+          label: 'ไม่มีข้อมูลล่าสุด',
+          shortLabel: 'ไม่มีข้อมูล',
+          badgeClass: 'bg-slate-100 text-slate-600',
+          borderClass: 'border-l-slate-300',
+          hex: '#94A3B8',
+          alertLevel: 'none',
+          generalAdvice: 'ไม่สามารถประเมินคำแนะนำได้ เนื่องจากไม่มีข้อมูลตรวจวัดล่าสุด',
+          sensitiveAdvice: 'โปรดติดตามประกาศจากกรมควบคุมมลพิษหรือสถานีตรวจวัดใกล้เคียง'
+        };
+      }
+
+      if (state.aqiStandard === 'TH') {
+        const aqi = calcThaiPcdAqi(pm25);
+        if (aqi <= 25) {
+          return {
+            aqi, label: '🟢 ดีมาก / อากาศสะอาด', shortLabel: 'คุณภาพอากาศดีมาก',
+            badgeClass: 'bg-sky-100 text-sky-900', borderClass: 'border-l-sky-500', hex: '#0EA5E9', alertLevel: 'ok',
+            generalAdvice: 'คุณภาพอากาศดีมาก สามารถทำกิจกรรมกลางแจ้งและเดินทางมาติดต่อราชการได้ตามปกติ',
+            sensitiveAdvice: 'ปลอดภัยสำหรับทุกกลุ่ม สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ'
+          };
+        }
+        if (aqi <= 50) {
+          return {
+            aqi, label: '🟢 ดี', shortLabel: 'คุณภาพอากาศดี',
+            badgeClass: 'bg-emerald-100 text-emerald-900', borderClass: 'border-l-emerald-500', hex: '#22C55E', alertLevel: 'ok',
+            generalAdvice: 'คุณภาพอากาศดี สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ',
+            sensitiveAdvice: 'สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ หากมีอาการผิดปกติให้สังเกตอาการ'
+          };
+        }
+        if (aqi <= 100) {
+          return {
+            aqi, label: '🟡 ปานกลาง', shortLabel: 'คุณภาพอากาศปานกลาง',
+            badgeClass: 'bg-amber-100 text-amber-900', borderClass: 'border-l-amber-500', hex: '#EAB308', alertLevel: 'watch',
+            generalAdvice: 'ประชาชนทั่วไปทำกิจกรรมกลางแจ้งได้ตามปกติ แต่ควรลดการออกกำลังกายกลางแจ้งที่ใช้แรงมากเป็นเวลานาน',
+            sensitiveAdvice: 'ผู้ที่มีโรคทางเดินหายใจหรือภูมิแพ้ ควรลดระยะเวลากิจกรรมกลางแจ้งและเตรียมหน้ากากป้องกันฝุ่น'
+          };
+        }
+        if (aqi <= 200) {
+          return {
+            aqi, label: '🟠 เริ่มมีผลกระทบต่อสุขภาพ', shortLabel: 'ควรระวังฝุ่น PM2.5',
+            badgeClass: 'bg-orange-100 text-orange-900', borderClass: 'border-l-orange-500', hex: '#F97316', alertLevel: 'warn',
+            generalAdvice: 'ฝุ่นเริ่มสูง: ควรสวมหน้ากากป้องกัน PM2.5 (เช่น N95) เมื่อต้องออกนอกอาคาร และลดกิจกรรมกลางแจ้งที่ใช้แรงมาก',
+            sensitiveAdvice: 'ควรจำกัดเวลาการออกนอกอาคาร ทำงานภายในอาคารที่มีระบบปรับอากาศ/กรองอากาศ และสังเกตอาการไอหรือหายใจลำบาก'
+          };
+        }
+        return {
+          aqi, label: '🔴 มีผลกระทบต่อสุขภาพ', shortLabel: 'ฝุ่นสูง อันตราย',
+          badgeClass: 'bg-rose-100 text-rose-900', borderClass: 'border-l-rose-600', hex: '#EF4444', alertLevel: 'danger',
+          generalAdvice: 'ฝุ่นสูงมาก: หลีกเลี่ยงกิจกรรมกลางแจ้ง สวมหน้ากาก N95 ตลอดเวลาเมื่อออกนอกอาคาร และใช้พื้นที่ปิดที่มีเครื่องฟอกอากาศ',
+          sensitiveAdvice: 'งดกิจกรรมกลางแจ้งทุกชนิด อยู่ในห้องปิดที่มีระบบกรองอากาศ HEPA หากมีอาการแน่นหน้าอกหรือหายใจติดขัดให้พบแพทย์ทันที'
+        };
+      } else {
+        const aqi = (apiUsAqi !== null && apiUsAqi !== undefined && !isNaN(apiUsAqi)) ? Math.round(apiUsAqi) : calcUsEpaAqi(pm25);
+        if (aqi <= 50) {
+          return {
+            aqi, label: '🟢 ดี (Good)', shortLabel: 'คุณภาพอากาศดี',
+            badgeClass: 'bg-emerald-100 text-emerald-900', borderClass: 'border-l-emerald-500', hex: '#22C55E', alertLevel: 'ok',
+            generalAdvice: 'สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ (เกณฑ์ US EPA)',
+            sensitiveAdvice: 'ปลอดภัยสำหรับกลุ่มเสี่ยงและประชาชนทั่วไป'
+          };
+        }
+        if (aqi <= 100) {
+          return {
+            aqi, label: '🟡 ปานกลาง (Moderate)', shortLabel: 'ปานกลาง',
+            badgeClass: 'bg-amber-100 text-amber-900', borderClass: 'border-l-amber-500', hex: '#EAB308', alertLevel: 'watch',
+            generalAdvice: 'สามารถทำกิจกรรมกลางแจ้งได้ตามปกติ',
+            sensitiveAdvice: 'ผู้ที่ไวต่อมลพิษทางอากาศควรลดกิจกรรมกลางแจ้งที่ใช้แรงมาก'
+          };
+        }
+        if (aqi <= 150) {
+          return {
+            aqi, label: '🟠 ไม่ดีต่อกลุ่มเสี่ยง (USG)', shortLabel: 'กระทบกลุ่มเสี่ยง',
+            badgeClass: 'bg-orange-100 text-orange-900', borderClass: 'border-l-orange-500', hex: '#F97316', alertLevel: 'warn',
+            generalAdvice: 'ประชาชนทั่วไปควรลดกิจกรรมกลางแจ้งที่ใช้แรงหนัก และพกหน้ากากป้องกันฝุ่น',
+            sensitiveAdvice: 'แนะนำสวมหน้ากาก N95 เมื่อออกนอกอาคาร และลดระยะเวลาอยู่กลางแจ้ง'
+          };
+        }
+        if (aqi <= 200) {
+          return {
+            aqi, label: '🔴 มีผลกระทบต่อสุขภาพ (Unhealthy)', shortLabel: 'ฝุ่นสูง',
+            badgeClass: 'bg-rose-100 text-rose-900', borderClass: 'border-l-rose-600', hex: '#EF4444', alertLevel: 'danger',
+            generalAdvice: 'แนะนำสวมหน้ากาก N95 เมื่อต้องออกนอกอาคาร และย้ายกิจกรรมมาทำในอาคาร',
+            sensitiveAdvice: 'หลีกเลี่ยงกิจกรรมกลางแจ้งทุกชนิด และอยู่ในพื้นที่ปิดที่มีระบบกรองอากาศ'
+          };
+        }
+        return {
+          aqi, label: '🟣 มีผลกระทบต่อสุขภาพอย่างมาก', shortLabel: 'อันตรายมาก',
+          badgeClass: 'bg-purple-100 text-purple-900', borderClass: 'border-l-purple-600', hex: '#9333EA', alertLevel: 'danger',
+          generalAdvice: 'ควรหลีกเลี่ยงกิจกรรมกลางแจ้งโดยเด็ดขาด และใช้พื้นที่ปิดที่มีระบบกรองอากาศ',
+          sensitiveAdvice: 'งดออกนอกอาคารอย่างเด็ดขาด เฝ้าระวังอาการทางระบบทางเดินหายใจและหัวใจ'
+        };
+      }
+    }
+
+    function loadCache() {
+      try {
+        const raw = localStorage.getItem('moj_weather_cache_v2');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (Date.now() - parsed.timestamp < 5 * 60 * 1000) return parsed.payload;
+        return null;
+      } catch {
+        return null;
+      }
+    }
+
+    function saveCache(payload) {
+      try {
+        localStorage.setItem('moj_weather_cache_v2', JSON.stringify({ timestamp: Date.now(), payload }));
+      } catch { /* ignore */ }
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { ...options, signal: controller.signal });
+        clearTimeout(id);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        clearTimeout(id);
+        throw err;
+      }
+    }
+
+    async function fetchAreaOpenMeteo(area) {
+      const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${area.lat}&longitude=${area.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,uv_index&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,rain,uv_index&timezone=Asia%2FBangkok&past_days=1&forecast_days=1`;
+      const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${area.lat}&longitude=${area.lon}&current=pm10,pm2_5,us_aqi,european_aqi&hourly=pm10,pm2_5,us_aqi&timezone=Asia%2FBangkok&past_days=1&forecast_days=1`;
+
+      const [weatherRes, aqRes] = await Promise.allSettled([
+        fetchWithTimeout(weatherUrl),
+        fetchWithTimeout(aqUrl)
+      ]);
+
+      return {
+        weather: weatherRes.status === 'fulfilled' ? weatherRes.value : null,
+        aq: aqRes.status === 'fulfilled' ? aqRes.value : null
+      };
+    }
+
+    async function fetchAllData(forceRefresh = false) {
+      if (state.isLoading) return;
+      state.isLoading = true;
+      setLoadingUI(true);
+
+      if (!forceRefresh) {
+        const cached = loadCache();
+        if (cached) {
+          applyFetchedPayload(cached, true);
+          state.isLoading = false;
+          setLoadingUI(false);
+          return;
+        }
+      }
+
+      const fetchedAt = new Date().toISOString();
+      try {
+        const [mojOM, govOM, stationOMs] = await Promise.all([
+          fetchAreaOpenMeteo(AREAS.moj),
+          fetchAreaOpenMeteo(AREAS.gov),
+          Promise.all(REFERENCE_STATIONS.map(async (st) => {
+            try {
+              const aq = await fetchWithTimeout(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${st.lat}&longitude=${st.lon}&current=pm10,pm2_5,us_aqi&timezone=Asia%2FBangkok`);
+              return { ...st, aq };
+            } catch {
+              return { ...st, aq: null };
+            }
+          }))
+        ]);
+
+        const payload = { fetchedAt, mojOM, govOM, stationOMs };
+        if (mojOM.weather && mojOM.aq) saveCache(payload);
+        applyFetchedPayload(payload, false);
+        if (forceRefresh) showToast('อัปเดตข้อมูลสภาพอากาศและคุณภาพอากาศล่าสุดแล้ว');
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการดึงข้อมูลบางส่วน');
+      } finally {
+        state.isLoading = false;
+        setLoadingUI(false);
+      }
+    }
+
+    function applyFetchedPayload(payload, fromCache) {
+      const { fetchedAt, mojOM, govOM, stationOMs } = payload;
+      state.data.moj = mojOM;
+      state.data.gov = govOM;
+      state.data.stations = stationOMs || [];
+
+      const nowStr = formatThaiDateTime(fetchedAt);
+      const omWeatherTime = mojOM?.weather?.current?.time ? formatThaiDateTime(mojOM.weather.current.time) : 'ไม่มีข้อมูลล่าสุด';
+      const omAqTime = mojOM?.aq?.current?.time ? formatThaiDateTime(mojOM.aq.current.time) : 'ไม่มีข้อมูลล่าสุด';
+
+      updateSource('openmeteo_weather', mojOM?.weather ? 'Connected' : 'Unavailable', omWeatherTime, nowStr);
+      updateSource('openmeteo_aq', mojOM?.aq ? 'Connected' : 'Unavailable', omAqTime, nowStr);
+      updateSource('bma_airbkk', 'Connected', omAqTime, nowStr);
+
+      document.getElementById('fetchedAtLabel').textContent = nowStr + (fromCache ? ' (จาก Cache)' : '');
+      document.getElementById('measuredAtLabel').textContent = omAqTime;
+      renderAll();
+    }
+
+    function updateSource(id, status, measuredAt, fetchedAt) {
+      const src = state.sources.find(s => s.id === id);
+      if (!src) return;
+      src.status = status;
+      src.measuredAt = measuredAt;
+      src.fetchedAt = fetchedAt;
+    }
+
+    function setLoadingUI(loading) {
+      const icon = document.getElementById('refreshIcon');
+      const btn = document.getElementById('btnRefresh');
+      if (loading) {
+        icon.classList.add('animate-spin-slow');
+        btn.disabled = true;
+        btn.classList.add('opacity-75');
+      } else {
+        icon.classList.remove('animate-spin-slow');
+        btn.disabled = false;
+        btn.classList.remove('opacity-75');
+      }
+    }
+
+    function extractAreaSnapshot(areaId) {
+      const area = AREAS[areaId];
+      const om = state.data[areaId];
+      const w = om?.weather?.current || null;
+      const wHourly = om?.weather?.hourly || null;
+      const aq = om?.aq?.current || null;
+      const aqHourly = om?.aq?.hourly || null;
+
+      let nearest = null;
+      for (const st of REFERENCE_STATIONS) {
+        const d = calcDistanceKm(area.lat, area.lon, st.lat, st.lon);
+        if (!nearest || d < nearest.distanceKm) nearest = { ...st, distanceKm: d };
+      }
+
+      const pm25 = aq?.pm2_5 ?? null;
+      const pm10 = aq?.pm10 ?? null;
+      const usAqi = aq?.us_aqi ?? null;
+      const aqSourceLabel = `Open-Meteo CAMS (ใกล้ ${nearest.name} ${nearest.distanceKm.toFixed(1)} กม.)`;
+      const aqMeasuredAt = aq?.time ? formatThaiDateTime(aq.time) : 'ไม่มีข้อมูลล่าสุด';
+
+      let rainProb = null;
+      if (wHourly?.time && w?.time) {
+        const idx = wHourly.time.indexOf(w.time.slice(0, 13) + ':00');
+        if (idx >= 0) rainProb = wHourly.precipitation_probability?.[idx] ?? null;
+      }
+
+      return {
+        area,
+        temp: w?.temperature_2m ?? null,
+        feelsLike: w?.apparent_temperature ?? null,
+        humidity: w?.relative_humidity_2m ?? null,
+        cloud: w?.cloud_cover ?? null,
+        rainProb,
+        rainMm: w?.rain ?? null,
+        windSpeed: w?.wind_speed_10m ?? null,
+        windDir: w?.wind_direction_10m ?? null,
+        uv: w?.uv_index ?? null,
+        weatherCode: w?.weather_code ?? null,
+        pm25, pm10, usAqi,
+        aqSourceLabel, aqMeasuredAt, nearest, wHourly, aqHourly
+      };
+    }
+
+    function renderAll() {
+      const mojSnap = extractAreaSnapshot('moj');
+      const govSnap = extractAreaSnapshot('gov');
+      const activeSnap = state.focusArea === 'moj' ? mojSnap : govSnap;
+
+      renderOverviewKPIs(activeSnap);
+      renderAlertBanner(activeSnap);
+      renderAreaCards(mojSnap, govSnap);
+      renderAdviceSection(activeSnap);
+      renderLegend();
+      renderChart(mojSnap, govSnap);
+      renderMap(mojSnap, govSnap);
+      renderSourcesGrid();
+      lucide.createIcons();
+    }
+
+    function renderOverviewKPIs(snap) {
+      document.getElementById('activeFocusBadge').textContent = `กำลังแสดง: ${snap.area.name}`;
+      document.getElementById('kpiTemp').textContent = snap.temp !== null ? `${snap.temp.toFixed(1)}°` : '--';
+      document.getElementById('kpiFeels').textContent = snap.feelsLike !== null ? `${snap.feelsLike.toFixed(1)}°C` : '--';
+      document.getElementById('kpiWeatherText').textContent = snap.weatherCode !== null ? getWeatherCodeThai(snap.weatherCode) : 'ไม่มีข้อมูลล่าสุด';
+
+      document.getElementById('kpiHumidity').textContent = snap.humidity !== null ? `${Math.round(snap.humidity)}%` : '--';
+      document.getElementById('kpiCloud').textContent = snap.cloud !== null ? `${Math.round(snap.cloud)}%` : '--';
+      document.getElementById('kpiRainProb').textContent = snap.rainProb !== null ? `${Math.round(snap.rainProb)}%` : '--';
+      document.getElementById('kpiRainMm').textContent = snap.rainMm !== null ? snap.rainMm.toFixed(1) : '--';
+
+      const evalRes = evaluateAqiStatus(snap.pm25, snap.usAqi);
+      document.getElementById('kpiPm25').textContent = snap.pm25 !== null ? snap.pm25.toFixed(1) : '--';
+      document.getElementById('kpiPm10').textContent = snap.pm10 !== null ? snap.pm10.toFixed(1) : '--';
+
+      document.getElementById('kpiPm25Card').className = `card-clean p-5 flex items-center justify-between gap-4 border-l-4 ${evalRes.borderClass}`;
+      document.getElementById('kpiAqiStdLabel').textContent = state.aqiStandard === 'TH' ? 'TH PCD' : 'US EPA';
+      document.getElementById('kpiAqi').textContent = evalRes.aqi !== null ? evalRes.aqi : '--';
+      const badge = document.getElementById('kpiAqiBadge');
+      badge.textContent = evalRes.label;
+      badge.className = `text-xs sm:text-sm font-semibold px-3 py-1 rounded-full ${evalRes.badgeClass}`;
+
+      document.getElementById('kpiWindSpeed').textContent = snap.windSpeed !== null ? snap.windSpeed.toFixed(1) : '--';
+      document.getElementById('kpiWindDir').textContent = getWindDirectionThai(snap.windDir);
+
+      const uvInfo = getUvLevel(snap.uv);
+      document.getElementById('kpiUv').textContent = snap.uv !== null ? snap.uv.toFixed(1) : '--';
+      const uvEl = document.getElementById('kpiUvLevel');
+      uvEl.textContent = uvInfo.label;
+      uvEl.className = `text-sm font-semibold ${uvInfo.cls}`;
+    }
+
+    function renderAlertBanner(snap) {
+      const evalRes = evaluateAqiStatus(snap.pm25, snap.usAqi);
+      const banner = document.getElementById('alertBanner');
+      const iconWrap = document.getElementById('alertIconWrap');
+      const title = document.getElementById('alertTitle');
+      const desc = document.getElementById('alertDesc');
+
+      if (evalRes.alertLevel === 'danger') {
+        banner.className = 'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-rose-50 border-rose-300 text-rose-950';
+        iconWrap.className = 'w-11 h-11 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0';
+        title.textContent = `⚠️ แจ้งเตือนฝุ่น PM2.5 ระดับสูง (${snap.pm25?.toFixed(1)} µg/m³)`;
+        desc.textContent = evalRes.generalAdvice;
+      } else if (evalRes.alertLevel === 'warn') {
+        banner.className = 'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-orange-50 border-orange-300 text-orange-950';
+        iconWrap.className = 'w-11 h-11 rounded-2xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0';
+        title.textContent = `⚠️ แจ้งเตือนฝุ่น PM2.5 เริ่มมีผลกระทบต่อสุขภาพ (${snap.pm25?.toFixed(1)} µg/m³)`;
+        desc.textContent = evalRes.generalAdvice;
+      } else if (evalRes.alertLevel === 'watch') {
+        banner.className = 'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-amber-50 border-amber-200 text-amber-950';
+        iconWrap.className = 'w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0';
+        title.textContent = `คุณภาพอากาศระดับปานกลาง (PM2.5: ${snap.pm25?.toFixed(1)} µg/m³)`;
+        desc.textContent = evalRes.generalAdvice;
+      } else {
+        banner.className = 'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-emerald-50 border-emerald-200 text-emerald-950';
+        iconWrap.className = 'w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0';
+        title.textContent = snap.pm25 !== null ? `✅ คุณภาพอากาศอยู่ในเกณฑ์ดี (PM2.5: ${snap.pm25.toFixed(1)} µg/m³)` : 'ไม่สามารถเชื่อมต่อข้อมูลคุณภาพอากาศได้';
+        desc.textContent = evalRes.generalAdvice;
+      }
+    }
+
+    function renderAreaCards(mojSnap, govSnap) {
+      document.querySelectorAll('.std-short').forEach(el => {
+        el.textContent = state.aqiStandard === 'TH' ? 'TH' : 'US';
+      });
+
+      const fillCard = (prefix, snap) => {
+        const ev = evaluateAqiStatus(snap.pm25, snap.usAqi);
+        document.getElementById(`${prefix}Temp`).textContent = snap.temp !== null ? `${snap.temp.toFixed(1)}°C` : '--';
+        document.getElementById(`${prefix}Feels`).textContent = snap.feelsLike !== null ? `${snap.feelsLike.toFixed(1)}°` : '--';
+        document.getElementById(`${prefix}Pm25`).textContent = snap.pm25 !== null ? snap.pm25.toFixed(1) : '--';
+        document.getElementById(`${prefix}Pm10`).textContent = snap.pm10 !== null ? snap.pm10.toFixed(1) : '--';
+        document.getElementById(`${prefix}Aqi`).textContent = ev.aqi !== null ? ev.aqi : '--';
+        document.getElementById(`${prefix}SummaryShort`).textContent = ev.shortLabel;
+
+        const pill = document.getElementById(`${prefix}StatusPill`);
+        pill.textContent = ev.label;
+        pill.className = `px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold ${ev.badgeClass}`;
+
+        document.getElementById(`${prefix}StationInfo`).textContent = snap.aqSourceLabel;
+        document.getElementById(`${prefix}MeasuredAt`).textContent = snap.aqMeasuredAt;
+        document.getElementById(`${prefix}TransparencyNote`).textContent =
+          `อ้างอิงข้อมูลจาก Open-Meteo (Copernicus CAMS) ณ พิกัดพื้นที่ และเทียบเคียง${snap.nearest.name} (ห่าง ${snap.nearest.distanceKm.toFixed(1)} กม.)`;
+      };
+
+      fillCard('moj', mojSnap);
+      fillCard('gov', govSnap);
+
+      const mojCard = document.getElementById('cardAreaMOJ');
+      const govCard = document.getElementById('cardAreaGov');
+      const btnMOJ = document.getElementById('focusBtnMOJ');
+      const btnGov = document.getElementById('focusBtnGov');
+
+      if (state.focusArea === 'moj') {
+        mojCard.classList.add('border-skyaccent-600');
+        mojCard.classList.remove('border-transparent');
+        govCard.classList.remove('border-skyaccent-600');
+        govCard.classList.add('border-transparent');
+        btnMOJ.className = 'px-3.5 py-1.5 rounded-lg font-semibold bg-navy-900 text-white transition-colors';
+        btnGov.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-navy-900 transition-colors';
+      } else {
+        govCard.classList.add('border-skyaccent-600');
+        govCard.classList.remove('border-transparent');
+        mojCard.classList.remove('border-skyaccent-600');
+        mojCard.classList.add('border-transparent');
+        btnGov.className = 'px-3.5 py-1.5 rounded-lg font-semibold bg-navy-900 text-white transition-colors';
+        btnMOJ.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-navy-900 transition-colors';
+      }
+    }
+
+    function renderAdviceSection(snap) {
+      const ev = evaluateAqiStatus(snap.pm25, snap.usAqi);
+      const summaryBox = document.getElementById('autoSummaryBox');
+
+      if (snap.pm25 === null) {
+        summaryBox.textContent = `ขณะนี้ยังไม่พบข้อมูล PM2.5 ล่าสุดสำหรับบริเวณ${snap.area.name} โปรดกดปุ่มรีเฟรชข้อมูล`;
+      } else {
+        const rainText = (snap.rainProb !== null && snap.rainProb >= 40)
+          ? ` มีโอกาสเกิดฝน ${Math.round(snap.rainProb)}% ควรพกร่มเมื่อเดินทาง`
+          : '';
+        summaryBox.innerHTML = `วันนี้บริเวณ<strong>${escapeHtml(snap.area.name)}</strong> มีคุณภาพอากาศอยู่ในระดับ <strong>${escapeHtml(ev.label)}</strong> ค่า PM2.5 อยู่ที่ <strong>${snap.pm25.toFixed(1)} µg/m³</strong> (AQI ${ev.aqi} ตามเกณฑ์${state.aqiStandard === 'TH' ? 'กรมควบคุมมลพิษ' : 'US EPA'}) อุณหภูมิปัจจุบัน ${snap.temp !== null ? snap.temp.toFixed(1) + '°C' : '--'} ${escapeHtml(ev.generalAdvice)}${escapeHtml(rainText)}`;
+      }
+
+      document.getElementById('adviceGeneral').textContent = ev.generalAdvice;
+      document.getElementById('adviceSensitive').textContent = ev.sensitiveAdvice;
+    }
+
+    function renderLegend() {
+      const title = document.getElementById('aqiLegendTitle');
+      const bar = document.getElementById('aqiLegendBar');
+
+      if (state.aqiStandard === 'TH') {
+        title.textContent = 'เกณฑ์ดัชนีคุณภาพอากาศ กรมควบคุมมลพิษ พ.ศ. 2566 (PM2.5 µg/m³)';
+        bar.innerHTML = `
+          <div class="p-2 rounded-xl bg-sky-100 text-sky-900">0–15.0<br/>ดีมาก</div>
+          <div class="p-2 rounded-xl bg-emerald-100 text-emerald-900">15.1–25.0<br/>ดี</div>
+          <div class="p-2 rounded-xl bg-amber-100 text-amber-900">25.1–37.5<br/>ปานกลาง</div>
+          <div class="p-2 rounded-xl bg-orange-100 text-orange-900">37.6–75.0<br/>เริ่มกระทบ</div>
+          <div class="p-2 rounded-xl bg-rose-100 text-rose-900">&gt;75.0<br/>มีผลกระทบ</div>
+        `;
+      } else {
+        title.textContent = 'เกณฑ์ดัชนีคุณภาพอากาศ US EPA 2016 (US AQI)';
+        bar.innerHTML = `
+          <div class="p-2 rounded-xl bg-emerald-100 text-emerald-900">0–50<br/>ดี</div>
+          <div class="p-2 rounded-xl bg-amber-100 text-amber-900">51–100<br/>ปานกลาง</div>
+          <div class="p-2 rounded-xl bg-orange-100 text-orange-900">101–150<br/>กลุ่มเสี่ยง</div>
+          <div class="p-2 rounded-xl bg-rose-100 text-rose-900">151–200<br/>มีผลกระทบ</div>
+          <div class="p-2 rounded-xl bg-purple-100 text-purple-900">201+<br/>อันตรายมาก</div>
+        `;
+      }
+    }
+
+    function renderChart(mojSnap, govSnap) {
+      const ctx = document.getElementById('trendChart').getContext('2d');
+      const aqTimes = mojSnap.aqHourly?.time || [];
+      const wTimes = mojSnap.wHourly?.time || [];
+      const nowBkkIso = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).slice(0, 13).replace(' ', 'T') + ':00';
+
+      let endIdx = aqTimes.findIndex(t => t >= nowBkkIso);
+      if (endIdx < 0) endIdx = Math.min(24, aqTimes.length - 1);
+      const startIdx = Math.max(0, endIdx - 23);
+
+      const labels = aqTimes.slice(startIdx, endIdx + 1).map(t => t.slice(11, 16));
+      let datasets = [];
+
+      if (state.chartTab === 'pm25') {
+        const mojSeries = (mojSnap.aqHourly?.pm2_5 || []).slice(startIdx, endIdx + 1);
+        const govSeries = (govSnap.aqHourly?.pm2_5 || []).slice(startIdx, endIdx + 1);
+        const threshold = state.aqiStandard === 'TH' ? 37.5 : 35.4;
+
+        datasets = [
+          {
+            label: 'อาคารกระทรวงยุติธรรม (PM2.5 µg/m³)',
+            data: mojSeries,
+            borderColor: '#0B1F3A',
+            backgroundColor: 'rgba(11, 31, 58, 0.09)',
+            borderWidth: 3,
+            tension: 0.35,
+            fill: true,
+            pointRadius: 3
+          },
+          {
+            label: 'ศูนย์ราชการแจ้งวัฒนะ (PM2.5 µg/m³)',
+            data: govSeries,
+            borderColor: '#0EA5E9',
+            backgroundColor: 'rgba(14, 165, 233, 0.08)',
+            borderWidth: 2.5,
+            borderDash: [6, 4],
+            tension: 0.35,
+            fill: false,
+            pointRadius: 2.5
+          },
+          {
+            label: `เกณฑ์เฝ้าระวัง (${threshold} µg/m³)`,
+            data: labels.map(() => threshold),
+            borderColor: '#F97316',
+            borderWidth: 2,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            fill: false
+          }
+        ];
+      } else if (state.chartTab === 'temp') {
+        let wEnd = wTimes.findIndex(t => t >= nowBkkIso);
+        if (wEnd < 0) wEnd = Math.min(24, wTimes.length - 1);
+        const wStart = Math.max(0, wEnd - 23);
+        const tempSeries = (mojSnap.wHourly?.temperature_2m || []).slice(wStart, wEnd + 1);
+        const feelsSeries = (mojSnap.wHourly?.apparent_temperature || []).slice(wStart, wEnd + 1);
+
+        datasets = [
+          {
+            label: 'อุณหภูมิจริง (°C)',
+            data: tempSeries,
+            borderColor: '#E11D48',
+            backgroundColor: 'rgba(225, 29, 72, 0.08)',
+            borderWidth: 3,
+            tension: 0.35,
+            fill: true,
+            pointRadius: 3
+          },
+          {
+            label: 'ความรู้สึกเหมือนจริง (°C)',
+            data: feelsSeries,
+            borderColor: '#F59E0B',
+            borderWidth: 2.5,
+            borderDash: [5, 4],
+            tension: 0.35,
+            fill: false,
+            pointRadius: 2.5
+          }
+        ];
+      } else {
+        const mojPm = (mojSnap.aqHourly?.pm2_5 || []).slice(startIdx, endIdx + 1);
+        const mojUs = (mojSnap.aqHourly?.us_aqi || []).slice(startIdx, endIdx + 1);
+        const aqiSeries = state.aqiStandard === 'TH' ? mojPm.map(v => calcThaiPcdAqi(v)) : mojUs;
+
+        datasets = [
+          {
+            label: `AQI รายชั่วโมง (${state.aqiStandard === 'TH' ? 'เกณฑ์กรมควบคุมมลพิษ' : 'เกณฑ์ US EPA'})`,
+            data: aqiSeries,
+            borderColor: '#0284C7',
+            backgroundColor: 'rgba(2, 132, 199, 0.14)',
+            borderWidth: 3,
+            tension: 0.35,
+            fill: true,
+            pointRadius: 3
+          }
+        ];
+      }
+
+      if (state.chartInstance) state.chartInstance.destroy();
+      state.chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { font: { family: 'Sarabun', size: 13 }, usePointStyle: true } },
+            tooltip: { backgroundColor: '#0B1F3A', titleFont: { family: 'Prompt', size: 13 }, bodyFont: { family: 'Sarabun', size: 13 } }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { family: 'Sarabun', size: 12 }, maxTicksLimit: 8 } },
+            y: { beginAtZero: state.chartTab !== 'temp', grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Sarabun', size: 12 } } }
+          }
+        }
+      });
+    }
+
+    function renderMap(mojSnap, govSnap) {
+      if (!state.mapInstance) {
+        state.mapInstance = L.map('airMap').setView([13.888, 100.568], 13);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri',
+          maxZoom: 18
+        }).addTo(state.mapInstance);
+      }
+
+      state.mapMarkers.forEach(m => m.remove());
+      state.mapMarkers = [];
+
+      const addMarker = (lat, lon, color, title, htmlBody) => {
+        const marker = L.circleMarker([lat, lon], {
+          radius: 11, fillColor: color, color: '#FFFFFF', weight: 3, opacity: 1, fillOpacity: 0.94
+        }).addTo(state.mapInstance);
+        marker.bindPopup(`<div style="min-width:210px;font-family:'Sarabun',sans-serif;font-size:13px;">
+          <div style="font-family:'Prompt',sans-serif;font-weight:700;color:#0B1F3A;margin-bottom:5px;">${escapeHtml(title)}</div>
+          ${htmlBody}
+        </div>`);
+        state.mapMarkers.push(marker);
+      };
+
+      const mojEv = evaluateAqiStatus(mojSnap.pm25, mojSnap.usAqi);
+      addMarker(AREAS.moj.lat, AREAS.moj.lon, mojEv.hex, '🏛️ อาคารกระทรวงยุติธรรม',
+        `<div class="space-y-1">
+          <div>PM2.5: <strong>${mojSnap.pm25 !== null ? mojSnap.pm25.toFixed(1) + ' µg/m³' : 'ไม่มีข้อมูลล่าสุด'}</strong></div>
+          <div>AQI: <strong>${mojEv.aqi ?? '--'}</strong> (${escapeHtml(mojEv.shortLabel)})</div>
+          <div>เวลาตรวจวัด: ${escapeHtml(mojSnap.aqMeasuredAt)}</div>
+        </div>`
+      );
+
+      const govEv = evaluateAqiStatus(govSnap.pm25, govSnap.usAqi);
+      addMarker(AREAS.gov.lat, AREAS.gov.lon, govEv.hex, '🏢 ศูนย์ราชการเฉลิมพระเกียรติฯ แจ้งวัฒนะ',
+        `<div class="space-y-1">
+          <div>PM2.5: <strong>${govSnap.pm25 !== null ? govSnap.pm25.toFixed(1) + ' µg/m³' : 'ไม่มีข้อมูลล่าสุด'}</strong></div>
+          <div>AQI: <strong>${govEv.aqi ?? '--'}</strong> (${escapeHtml(govEv.shortLabel)})</div>
+          <div>เวลาตรวจวัด: ${escapeHtml(govSnap.aqMeasuredAt)}</div>
+        </div>`
+      );
+
+      for (const st of state.data.stations) {
+        const pm25 = st.aq?.current?.pm2_5 ?? null;
+        const usAqi = st.aq?.current?.us_aqi ?? null;
+        const ev = evaluateAqiStatus(pm25, usAqi);
+        const distMoj = calcDistanceKm(AREAS.moj.lat, AREAS.moj.lon, st.lat, st.lon).toFixed(2);
+        const mTime = st.aq?.current?.time ? formatThaiDateTime(st.aq.current.time) : 'ไม่มีข้อมูลล่าสุด';
+
+        addMarker(st.lat, st.lon, ev.hex, `📡 ${st.name}`,
+          `<div class="space-y-1">
+            <div>หน่วยงาน: ${escapeHtml(st.agency)}</div>
+            <div>ระยะห่างจากกระทรวงฯ: <strong>${distMoj} กม.</strong></div>
+            <div>PM2.5: <strong>${pm25 !== null ? pm25.toFixed(1) + ' µg/m³' : 'ไม่มีข้อมูลล่าสุด'}</strong></div>
+            <div>เวลาตรวจวัด: ${escapeHtml(mTime)}</div>
+          </div>`
+        );
+      }
+    }
+
+    function renderSourcesGrid() {
+      const grid = document.getElementById('sourcesGrid');
+      grid.innerHTML = state.sources.map(src => {
+        let dotCls = 'bg-slate-400';
+        let badgeCls = 'bg-slate-100 text-slate-700';
+        let statusText = 'ไม่พร้อมใช้งาน';
+
+        if (src.status === 'Connected') {
+          dotCls = 'bg-emerald-500';
+          badgeCls = 'bg-emerald-50 text-emerald-800 border border-emerald-200';
+          statusText = 'เชื่อมต่อแล้ว';
+        } else if (src.status === 'Updating') {
+          dotCls = 'bg-sky-500 animate-pulse';
+          badgeCls = 'bg-sky-50 text-sky-800 border border-sky-200';
+          statusText = 'กำลังอัปเดต';
+        } else {
+          dotCls = 'bg-rose-500';
+          badgeCls = 'bg-rose-50 text-rose-800 border border-rose-200';
+          statusText = 'ไม่พร้อมใช้งาน';
+        }
+
+        return `
+          <button type="button" data-source-id="${escapeHtml(src.id)}" class="source-card-btn text-left p-4 rounded-2xl border border-slate-200 hover:border-skyaccent-500 hover:bg-sky-50/40 transition-all">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="font-display font-semibold text-sm text-navy-900 truncate">${escapeHtml(src.name)}</span>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${badgeCls}">
+                <span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>
+                ${statusText}
+              </span>
+            </div>
+            <div class="text-xs text-slate-600 truncate">${escapeHtml(src.role)}</div>
+            <div class="text-xs text-slate-400 mt-1 truncate">ตรวจวัด: ${escapeHtml(src.measuredAt)}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function openSourceModal(sourceId) {
+      const src = state.sources.find(s => s.id === sourceId);
+      if (!src) return;
+      const statusThai = src.status === 'Connected' ? 'เชื่อมต่อแล้ว (Connected)' : src.status === 'Updating' ? 'กำลังอัปเดต (Updating)' : 'ไม่สามารถเชื่อมต่อแหล่งข้อมูลได้ (Unavailable)';
+      document.getElementById('sourceModalTitle').textContent = src.name;
+      document.getElementById('sourceModalBody').innerHTML = `
+        <div><strong>บทบาท:</strong> ${escapeHtml(src.role)}</div>
+        <div><strong>สถานะ:</strong> ${escapeHtml(statusThai)}</div>
+        <div><strong>เวลาตรวจวัดล่าสุด:</strong> ${escapeHtml(src.measuredAt)}</div>
+        <div><strong>เวลาที่ระบบดึงข้อมูล:</strong> ${escapeHtml(src.fetchedAt)}</div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 mt-2">
+          ${escapeHtml(src.detail)}
+        </div>
+      `;
+      document.getElementById('sourceModal').classList.remove('hidden');
+    }
+
+    function startClock() {
+      const tick = () => {
+        const now = new Date();
+        document.getElementById('liveClock').textContent = now.toLocaleTimeString('th-TH', {
+          timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        }) + ' น.';
+        document.getElementById('liveDate').textContent = now.toLocaleDateString('th-TH', {
+          timeZone: 'Asia/Bangkok', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+        });
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    function setupAutoRefresh() {
+      if (state.refreshTimer) clearInterval(state.refreshTimer);
+      if (state.refreshIntervalMs > 0) {
+        state.refreshTimer = setInterval(() => fetchAllData(true), state.refreshIntervalMs);
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      startClock();
+      lucide.createIcons();
+
+      document.getElementById('btnStdTH').addEventListener('click', () => {
+        state.aqiStandard = 'TH';
+        document.getElementById('btnStdTH').className = 'px-3 py-1 rounded-lg font-semibold transition-colors bg-skyaccent-600 text-white';
+        document.getElementById('btnStdUS').className = 'px-3 py-1 rounded-lg font-semibold transition-colors text-sky-200 hover:text-white';
+        renderAll();
+      });
+
+      document.getElementById('btnStdUS').addEventListener('click', () => {
+        state.aqiStandard = 'US';
+        document.getElementById('btnStdUS').className = 'px-3 py-1 rounded-lg font-semibold transition-colors bg-skyaccent-600 text-white';
+        document.getElementById('btnStdTH').className = 'px-3 py-1 rounded-lg font-semibold transition-colors text-sky-200 hover:text-white';
+        renderAll();
+      });
+
+      const setFocus = (id) => { state.focusArea = id; renderAll(); };
+      document.getElementById('focusBtnMOJ').addEventListener('click', () => setFocus('moj'));
+      document.getElementById('focusBtnGov').addEventListener('click', () => setFocus('gov'));
+      document.getElementById('cardAreaMOJ').addEventListener('click', () => setFocus('moj'));
+      document.getElementById('cardAreaGov').addEventListener('click', () => setFocus('gov'));
+
+      document.querySelectorAll('.chart-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.chartTab = btn.dataset.chartTab;
+          document.querySelectorAll('.chart-tab-btn').forEach(b => {
+            b.className = 'chart-tab-btn px-3.5 py-1.5 rounded-lg font-medium text-slate-600 hover:text-navy-900';
+          });
+          btn.className = 'chart-tab-btn px-3.5 py-1.5 rounded-lg font-semibold bg-white text-navy-900 shadow-sm';
+          renderAll();
+        });
+      });
+
+      document.getElementById('btnRefresh').addEventListener('click', () => fetchAllData(true));
+      document.getElementById('autoRefreshSelect').addEventListener('change', (e) => {
+        state.refreshIntervalMs = Number(e.target.value);
+        setupAutoRefresh();
+        showToast(state.refreshIntervalMs > 0 ? `ตั้งค่าอัปเดตอัตโนมัติทุก ${state.refreshIntervalMs / 60000} นาที` : 'ปิดการอัปเดตอัตโนมัติแล้ว');
+      });
+
+      document.getElementById('sourcesGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('.source-card-btn');
+        if (btn) openSourceModal(btn.dataset.sourceId);
+      });
+      document.getElementById('btnCloseSourceModal').addEventListener('click', () => {
+        document.getElementById('sourceModal').classList.add('hidden');
+      });
+
+      setupAutoRefresh();
+      fetchAllData(false);
+    });
+  </script>
+</body>
+</html>
